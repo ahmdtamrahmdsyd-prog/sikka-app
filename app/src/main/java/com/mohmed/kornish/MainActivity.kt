@@ -1,0 +1,311 @@
+package com.mohmed.kornish
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+    private lateinit var www: File
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("kornish", Context.MODE_PRIVATE) }
+    private var server: LocalServer? = null
+    @Volatile
+    private var updating = false
+    @Volatile
+    private var lastCheck = 0L
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
+        www = File(filesDir, "www")
+
+        web = WebView(this)
+        web.setBackgroundColor(Color.BLACK)
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
+        web.overScrollMode = View.OVER_SCROLL_NEVER
+        val s = web.settings
+        s.javaScriptEnabled = true
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.allowFileAccess = true
+        s.allowContentAccess = true
+        s.mediaPlaybackRequiresUserGesture = false
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.setSupportZoom(false)
+        s.builtInZoomControls = false
+        s.displayZoomControls = false
+        if (Build.VERSION.SDK_INT >= 16) {
+            s.allowFileAccessFromFileURLs = true
+            s.allowUniversalAccessFromFileURLs = true
+        }
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        }
+        web.webChromeClient = WebChromeClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                hideSystemBars()
+            }
+        }
+        setContentView(web)
+
+        io.execute {
+            val ok = try {
+                if (prefs.getInt("assets", 0) != ASSET_VERSION || !File(www, "index.html").isFile) {
+                    extractBundled()
+                }
+                true
+            } catch (t: Throwable) {
+                false
+            }
+            if (!ok) {
+                main.post { finish() }
+                return@execute
+            }
+            val srv = LocalServer(www)
+            server = srv
+            val port = try { srv.start() } catch (t: Throwable) { -1 }
+            if (port <= 0) {
+                main.post { finish() }
+                return@execute
+            }
+            main.post {
+                web.loadUrl("http://127.0.0.1:$port/index.html")
+                main.postDelayed({ scheduleUpdate() }, 6000)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        if (System.currentTimeMillis() - lastCheck > 5 * 60 * 1000L) scheduleUpdate()
+    }
+
+    override fun onDestroy() {
+        try { server?.stop() } catch (t: Throwable) { }
+        try { web.destroy() } catch (t: Throwable) { }
+        io.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun scheduleUpdate() {
+        if (updating) return
+        updating = true
+        io.execute {
+            try { checkUpdates() } catch (t: Throwable) { } finally { updating = false }
+        }
+    }
+
+    private fun hideSystemBars() {
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_FULLSCREEN
+            )
+    }
+
+    // ---- bundled, encrypted game files -------------------------------------
+
+    private fun extractBundled() {
+        if (www.exists()) www.deleteRecursively()
+        www.mkdirs()
+        val packed = assets.open("game.enc").use { it.readBytes() }
+        if (packed.size < 32) throw IOException("bad payload")
+        val iv = packed.copyOfRange(1, 13)
+        val body = packed.copyOfRange(13, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(Vault.key(), "AES"), GCMParameterSpec(128, iv))
+        val plain = cipher.doFinal(body)
+        ZipInputStream(ByteArrayInputStream(plain)).use { zin ->
+            var entry = zin.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                if (name.isNotEmpty() && !name.contains("..") && !name.startsWith("/")) {
+                    val out = File(www, name)
+                    if (entry.isDirectory) {
+                        out.mkdirs()
+                    } else {
+                        out.parentFile?.mkdirs()
+                        FileOutputStream(out).use { fos -> zin.copyTo(fos, 64 * 1024) }
+                    }
+                }
+                zin.closeEntry()
+                entry = zin.nextEntry
+            }
+        }
+        val index = File(www, "index.html")
+        if (!index.isFile) throw IOException("no index")
+        prefs.edit()
+            .putInt("assets", ASSET_VERSION)
+            .putString("indexHash", sha256(index.readBytes()))
+            .remove("etags")
+            .apply()
+    }
+
+    // ---- server update check ----------------------------------------------
+
+    private fun checkUpdates() {
+        lastCheck = System.currentTimeMillis()
+        val remoteIndex = httpGet(URL(REMOTE + "index.html"), 20000) ?: return
+        val hash = sha256(remoteIndex)
+
+        val paths = LinkedHashSet<String>()
+        assets.open("filelist.txt").bufferedReader().useLines { lines ->
+            lines.forEach { if (it.isNotBlank()) paths.add(it.trim()) }
+        }
+        paths.addAll(parseRefs(remoteIndex))
+
+        val etags = HashMap<String, String>()
+        prefs.getString("etags", "")?.lineSequence()?.forEach { line ->
+            val cut = line.indexOf('|')
+            if (cut > 0) etags[line.substring(0, cut)] = line.substring(cut + 1)
+        }
+
+        if (hash == prefs.getString("indexHash", "")) {
+            // Nothing changed. If we never recorded the server's file tags, record
+            // them now (headers only, no file bodies) so the next real update only
+            // downloads the files that actually changed.
+            if (etags.isEmpty()) {
+                val primed = StringBuilder()
+                for (path in paths) {
+                    val tag = httpEtag(URL(REMOTE + path)) ?: continue
+                    primed.append(path).append('|').append(tag).append('\n')
+                }
+                if (primed.isNotEmpty()) prefs.edit().putString("etags", primed.toString()).apply()
+            }
+            return
+        }
+
+        val tmp = File(filesDir, "www.new")
+        tmp.deleteRecursively()
+        if (!tmp.mkdirs()) return
+        val fresh = StringBuilder()
+        for (path in paths) {
+            val dest = File(tmp, path)
+            dest.parentFile?.mkdirs()
+            val tag = httpEtag(URL(REMOTE + path))
+            val current = File(www, path)
+            if (tag != null && tag == etags[path] && current.isFile) {
+                current.copyTo(dest, overwrite = true)
+            } else {
+                val bytes = httpGet(URL(REMOTE + path), 40000)
+                if (bytes == null) {
+                    tmp.deleteRecursively()
+                    return
+                }
+                dest.writeBytes(bytes)
+            }
+            if (tag != null) fresh.append(path).append('|').append(tag).append('\n')
+        }
+
+        val old = File(filesDir, "www.old")
+        old.deleteRecursively()
+        if (!www.renameTo(old)) {
+            tmp.deleteRecursively()
+            return
+        }
+        if (!tmp.renameTo(www)) {
+            old.renameTo(www)
+            return
+        }
+        old.deleteRecursively()
+        prefs.edit().putString("indexHash", hash).putString("etags", fresh.toString()).apply()
+        main.post { web.reload() }
+    }
+
+    private fun parseRefs(index: ByteArray): List<String> {
+        val html = String(index, Charsets.UTF_8)
+        val out = ArrayList<String>()
+        val re = Regex("(?:src|href)\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        for (m in re.findAll(html)) {
+            val raw = m.groupValues[1]
+            if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:") || raw.startsWith("#")) continue
+            val clean = raw.substringBefore('?').substringBefore('#').trimStart('/')
+            if (clean.isNotEmpty() && !clean.contains("..")) out.add(clean)
+        }
+        return out
+    }
+
+    private fun httpGet(url: URL, timeout: Int): ByteArray? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = timeout
+            conn.readTimeout = timeout
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("Cache-Control", "no-cache")
+            conn.setRequestProperty("User-Agent", "KornishApp/1.0")
+            if (conn.responseCode != 200) return null
+            conn.inputStream.use { it.readBytes() }
+        } catch (t: Throwable) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (t: Throwable) { }
+        }
+    }
+
+    private fun httpEtag(url: URL): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "HEAD"
+            conn.connectTimeout = 12000
+            conn.readTimeout = 12000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "KornishApp/1.0")
+            if (conn.responseCode != 200) return null
+            conn.getHeaderField("ETag") ?: conn.getHeaderField("etag")
+        } catch (t: Throwable) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (t: Throwable) { }
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String {
+        val d = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val sb = StringBuilder(d.size * 2)
+        for (b in d) sb.append(String.format("%02x", b))
+        return sb.toString()
+    }
+
+    companion object {
+        const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
+        const val ASSET_VERSION = 1
+    }
+}
