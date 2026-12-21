@@ -11,6 +11,7 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import android.util.Log
 
 /**
  * Serves the decrypted game files from the app's private storage to the WebView
@@ -80,6 +81,7 @@ internal class LocalServer(private val root: File) {
             if (path == "/" || path.isEmpty()) path = "/index.html"
             val file = File(root, path.trimStart('/'))
             if (!isInsideRoot(file) || !file.isFile) {
+                Log.w("KORNISH", "404 $path")
                 writeStatus(out, 404, "Not Found")
                 return
             }
@@ -142,7 +144,7 @@ internal class LocalServer(private val root: File) {
             }
             out.flush()
         } catch (e: Exception) {
-            // client went away or a broken pipe; nothing to do
+            Log.w("KORNISH", "serve failed: " + e.message)
         } finally {
             try { socket.close() } catch (e: Exception) { }
         }

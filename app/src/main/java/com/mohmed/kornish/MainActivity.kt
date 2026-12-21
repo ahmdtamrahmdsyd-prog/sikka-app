@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebChromeClient
@@ -72,10 +73,24 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 21) {
             s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                Log.i("KORNISH", "console: ${m?.message()} @${m?.sourceId()}:${m?.lineNumber()}")
+                return true
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                Log.i("KORNISH", "page finished: $url")
                 hideSystemBars()
+            }
+
+            override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                Log.e("KORNISH", "load error ${error?.errorCode} ${error?.description} for ${request?.url}")
+            }
+
+            override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
+                Log.e("KORNISH", "http ${response?.statusCode} for ${request?.url}")
             }
         }
         setContentView(web)
@@ -101,6 +116,7 @@ class MainActivity : Activity() {
                 return@execute
             }
             main.post {
+                Log.i("KORNISH", "loading http://127.0.0.1:$port/index.html")
                 web.loadUrl("http://127.0.0.1:$port/index.html")
                 main.postDelayed({ scheduleUpdate() }, 6000)
             }
