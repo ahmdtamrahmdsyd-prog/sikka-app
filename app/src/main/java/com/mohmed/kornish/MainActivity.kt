@@ -261,6 +261,39 @@ class MainActivity : Activity() {
         return out
     }
 
+    private fun headers(conn: HttpURLConnection) {
+        // The game host only answers browser-shaped requests; without these it
+        // returns a 403 "not available" page instead of the real file.
+        conn.setRequestProperty("User-Agent", UA)
+        conn.setRequestProperty("Referer", REMOTE)
+        conn.setRequestProperty("Accept", "*/*")
+        conn.setRequestProperty("Accept-Language", "ar-EG,ar;q=0.9,en;q=0.8")
+        conn.setRequestProperty("Sec-Fetch-Dest", "script")
+        conn.setRequestProperty("Sec-Fetch-Mode", "no-cors")
+        conn.setRequestProperty("Sec-Fetch-Site", "same-origin")
+        val sess = prefs.getString("sess", "")
+        if (!sess.isNullOrEmpty()) conn.setRequestProperty("Cookie", "sf_sess=$sess")
+    }
+
+    private fun rememberSession(conn: HttpURLConnection) {
+        for (h in 1..12) {
+            val raw = conn.getHeaderField("Set-Cookie") ?: break
+            if (raw.contains("sf_sess=")) {
+                val v = raw.substringAfter("sf_sess=").substringBefore(';')
+                if (v.isNotEmpty()) prefs.edit().putString("sess", v).apply()
+                return
+            }
+        }
+        val all = conn.headerFields?.entries?.firstOrNull { it.key?.equals("Set-Cookie", true) == true }?.value
+        if (all != null) for (raw in all) {
+            if (raw.contains("sf_sess=")) {
+                val v = raw.substringAfter("sf_sess=").substringBefore(';')
+                if (v.isNotEmpty()) prefs.edit().putString("sess", v).apply()
+                return
+            }
+        }
+    }
+
     private fun httpGet(url: URL, timeout: Int): ByteArray? {
         var conn: HttpURLConnection? = null
         return try {
@@ -268,9 +301,10 @@ class MainActivity : Activity() {
             conn.connectTimeout = timeout
             conn.readTimeout = timeout
             conn.instanceFollowRedirects = true
+            headers(conn)
             conn.setRequestProperty("Cache-Control", "no-cache")
-            conn.setRequestProperty("User-Agent", "KornishApp/1.0")
             if (conn.responseCode != 200) return null
+            rememberSession(conn)
             conn.inputStream.use { it.readBytes() }
         } catch (t: Throwable) {
             null
@@ -287,7 +321,7 @@ class MainActivity : Activity() {
             conn.connectTimeout = 12000
             conn.readTimeout = 12000
             conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", "KornishApp/1.0")
+            headers(conn)
             if (conn.responseCode != 200) return null
             conn.getHeaderField("ETag") ?: conn.getHeaderField("etag")
         } catch (t: Throwable) {
@@ -306,6 +340,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
-        const val ASSET_VERSION = 1
+        const val ASSET_VERSION = 2
+        const val UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     }
 }
