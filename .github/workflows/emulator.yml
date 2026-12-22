@@ -37,24 +37,24 @@ jobs:
             adb install -r app/build/outputs/apk/release/app-release.apk
             adb logcat -c
             adb shell am start -n com.mohmed.kornish/.MainActivity
-            sleep 50
-            adb exec-out screencap -p > shot-1.png
+            sleep 55
+            adb exec-out screencap -p > shot-1-menu.png
             adb shell input tap 1080 371
-            sleep 8
-            adb exec-out screencap -p > shot-2.png
-            adb shell input tap 1035 355
-            sleep 25
-            adb exec-out screencap -p > shot-3.png
-            sleep 15
-            adb exec-out screencap -p > shot-4.png
-            adb shell input tap 1035 355
-            sleep 12
-            adb exec-out screencap -p > shot-5.png
+            sleep 6
+            adb exec-out screencap -p > shot-2-after-dialog.png
+            adb shell input tap 990 365
+            sleep 45
+            adb exec-out screencap -p > shot-3-play.png
+            sleep 20
+            adb exec-out screencap -p > shot-4-play2.png
             adb shell am force-stop com.mohmed.kornish
             sleep 3
             adb shell am start -n com.mohmed.kornish/.MainActivity
+            sleep 50
+            adb exec-out screencap -p > shot-5-reopen.png
+            adb shell input tap 990 365
             sleep 45
-            adb exec-out screencap -p > shot-6-reopen.png
+            adb exec-out screencap -p > shot-6-reopen-play.png
             adb logcat -d > full-logcat.txt
             grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -400 > logcat.txt || true
       - uses: actions/upload-artifact@v4
@@ -62,11 +62,11 @@ jobs:
         with:
           name: emulator-shots
           path: |
-            shot-1.png
-            shot-2.png
-            shot-3.png
-            shot-4.png
-            shot-5.png
-            shot-6-reopen.png
+            shot-1-menu.png
+            shot-2-after-dialog.png
+            shot-3-play.png
+            shot-4-play2.png
+            shot-5-reopen.png
+            shot-6-reopen-play.png
             webview-version.txt
             logcat.txt
