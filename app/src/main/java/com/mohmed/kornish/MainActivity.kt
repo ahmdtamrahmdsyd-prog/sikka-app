@@ -232,6 +232,9 @@ class MainActivity : Activity() {
             return
         }
 
+        val oldEngine = webViewMajor() < MIN_MODERN_WEBVIEW
+        Log.i("KORNISH", "webview major=" + webViewMajor() + " oldEngine=" + oldEngine)
+
         val tmp = File(filesDir, "www.new")
         tmp.deleteRecursively()
         if (!tmp.mkdirs()) return
@@ -239,8 +242,14 @@ class MainActivity : Activity() {
         for (path in paths) {
             val dest = File(tmp, path)
             dest.parentFile?.mkdirs()
-            val tag = httpEtag(URL(REMOTE + path))
             val current = File(www, path)
+            if (oldEngine && (path.endsWith(".js") || path.endsWith(".html")) && current.isFile) {
+                // Old WebView: keep the packaged, down-levelled code and only take
+                // new images, audio and fonts from the server.
+                current.copyTo(dest, overwrite = true)
+                continue
+            }
+            val tag = httpEtag(URL(REMOTE + path))
             if (tag != null && tag == etags[path] && current.isFile) {
                 current.copyTo(dest, overwrite = true)
             } else {
@@ -372,6 +381,16 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun webViewMajor(): Int {
+        return try {
+            val ua = WebSettings.getDefaultUserAgent(this)
+            val m = Regex("Chrome/(\\d+)").find(ua)
+            m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        } catch (t: Throwable) {
+            0
+        }
+    }
+
     private fun sha256(bytes: ByteArray): String {
         val d = MessageDigest.getInstance("SHA-256").digest(bytes)
         val sb = StringBuilder(d.size * 2)
@@ -382,6 +401,7 @@ class MainActivity : Activity() {
     companion object {
         const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
         const val ASSET_VERSION = 5
+        const val MIN_MODERN_WEBVIEW = 85
         const val POLYFILL_MARK = "__KORNISH_POLYFILL__"
         val POLYFILL_JS = "/*__KORNISH_POLYFILL__*/" + "(function(){function d(o,k,v){try{Object.defineProperty(o,k,{value:v,writable:true,configurable:true})}catch(e){o[k]=v}}" +
             "if(!Array.prototype.at)d(Array.prototype,'at',function(n){n=Math.trunc(n)||0;if(n<0)n+=this.length;return(n<0||n>=this.length)?undefined:this[n]});" +

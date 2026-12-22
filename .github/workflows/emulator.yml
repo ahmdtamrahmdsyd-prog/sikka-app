@@ -30,24 +30,26 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1280x720
           script: |
             adb shell dumpsys webviewupdate | grep -E "Current WebView package" > webview-version.txt || true
-            adb shell wm size 1280x720
-            adb shell wm density 240
+            adb shell wm size >> webview-version.txt 2>&1
             adb install -r app/build/outputs/apk/release/app-release.apk
             adb logcat -c
             adb shell am start -n com.mohmed.kornish/.MainActivity
             sleep 50
             adb exec-out screencap -p > shot-1.png
-            adb shell input tap 640 545
+            adb shell input tap 635 493
             sleep 8
             adb exec-out screencap -p > shot-2.png
-            adb shell input tap 1040 350
+            adb shell input tap 1036 350
             sleep 25
             adb exec-out screencap -p > shot-3.png
             sleep 15
             adb exec-out screencap -p > shot-4.png
+            adb shell input tap 640 360
+            sleep 12
+            adb exec-out screencap -p > shot-5.png
             adb logcat -d > full-logcat.txt
             grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -200 > logcat.txt || true
       - uses: actions/upload-artifact@v4
@@ -59,5 +61,6 @@ jobs:
             shot-2.png
             shot-3.png
             shot-4.png
+            shot-5.png
             webview-version.txt
             logcat.txt
