@@ -14,6 +14,8 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -85,6 +87,24 @@ class MainActivity : Activity() {
             }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val url = request?.url?.toString() ?: return null
+                if (!request.isForMainFrame) return null
+                if (!url.startsWith(REMOTE)) return null
+                return try {
+                    val bytes = httpGet(URL(url), 20000) ?: return null
+                    val html = String(bytes, Charsets.UTF_8)
+                    val head = html.indexOf("<head", ignoreCase = true)
+                    val at = if (head >= 0) html.indexOf('>', head) + 1 else 0
+                    val injected = html.substring(0, at) + "<script>" + DIAGNOSTICS_JS + "</script>" + html.substring(at)
+                    WebResourceResponse("text/html", "utf-8", 200, "OK",
+                        mapOf("Cache-Control" to "no-cache"), injected.byteInputStream(Charsets.UTF_8))
+                } catch (t: Throwable) {
+                    Log.w("KORNISH", "intercept failed: " + t.message)
+                    null
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 Log.i("KORNISH", "page finished: $url")
                 hideSystemBars()
@@ -461,6 +481,16 @@ class MainActivity : Activity() {
     companion object {
         const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
         const val ASSET_VERSION = 6
+        const val DIAGNOSTICS_JS = "(function(){try{" +
+            "var names=['crypto.randomUUID','structuredClone','queueMicrotask','requestIdleCallback','ResizeObserver','IntersectionObserver','OffscreenCanvas','ImageDecoder','Intl.Segmenter','Intl.DisplayNames','Intl.RelativeTimeFormat','Intl.ListFormat','Intl.PluralRules','AudioContext.prototype.createStereoPanner','AudioContext.prototype.createMediaStreamSource','BaseAudioContext.prototype.createStereoPanner','Element.prototype.replaceChildren','Element.prototype.append','Element.prototype.prepend','Element.prototype.toggleAttribute','CanvasRenderingContext2D.prototype.roundRect','Path2D','createImageBitmap','navigator.vibrate','navigator.share','window.matchMedia','document.fonts','performance.memory','WebGL2RenderingContext','AudioWorkletNode','HTMLCanvasElement.prototype.transferControlToOffscreen','Array.prototype.at','String.prototype.at','Object.hasOwn','Array.prototype.findLast','String.prototype.replaceAll','Promise.allSettled','Promise.any','Object.fromEntries','Array.prototype.flat','String.prototype.matchAll','TextEncoder','TextDecoder','AbortController','URLSearchParams','fetch','WeakRef','FinalizationRegistry','BigInt','globalThis'];" +
+            "var miss=[];for(var i=0;i<names.length;i++){var n=names[i],parts=n.split('.'),o=window,ok=true;" +
+            "for(var j=0;j<parts.length;j++){if(o===undefined||o===null){ok=false;break}o=o[parts[j]]}" +
+            "if(!ok||o===undefined)miss.push(n)}" +
+            "console.log('KORNISH-MISSING:'+miss.join('|'));" +
+            "console.log('KORNISH-UA:'+navigator.userAgent);" +
+            "window.addEventListener('error',function(e){console.log('KORNISH-ERR:'+e.message+' @'+(e.filename||'')+':'+e.lineno+':'+e.colno+' STACK:'+((e.error&&e.error.stack)||'').slice(0,600))});" +
+            "window.addEventListener('unhandledrejection',function(e){var r=e.reason;console.log('KORNISH-REJ:'+(r&&(r.stack||r.message||r)))});" +
+            "}catch(err){console.log('KORNISH-DIAGFAIL:'+err)}})();"
         const val MIN_MODERN_WEBVIEW = 85
         const val POLYFILL_MARK = "__KORNISH_POLYFILL__"
         val POLYFILL_JS = "/*__KORNISH_POLYFILL__*/" + "(function(){function d(o,k,v){try{Object.defineProperty(o,k,{value:v,writable:true,configurable:true})}catch(e){o[k]=v}}" +
