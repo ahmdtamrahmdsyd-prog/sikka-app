@@ -40,6 +40,8 @@ class MainActivity : Activity() {
     private var server: LocalServer? = null
     private var errorView: TextView? = null
     @Volatile
+    private var usingLocal = false
+    @Volatile
     private var updating = false
     @Volatile
     private var lastCheck = 0L
@@ -90,7 +92,13 @@ class MainActivity : Activity() {
 
             override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                 Log.e("KORNISH", "load error ${error?.errorCode} ${error?.description} for ${request?.url}")
-                if (request?.isForMainFrame == true) showError("${error?.errorCode} ${error?.description}")
+                if (request?.isForMainFrame == true) {
+                    if (!usingLocal && !web.url.isNullOrEmpty()) {
+                        startLocalFallback()
+                    } else {
+                        showError("${error?.errorCode} ${error?.description}")
+                    }
+                }
             }
 
             override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
@@ -111,30 +119,45 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
 
+        // The game is served live from the site, exactly like the browser version,
+        // so every open gets the newest build. The copy packed inside the APK is
+        // unpacked in the background and used only if the live page cannot load.
+        web.loadUrl(REMOTE)
         io.execute {
-            val ok = try {
+            try {
                 if (prefs.getInt("assets", 0) != ASSET_VERSION || !File(www, "index.html").isFile) {
                     extractBundled()
                 }
+            } catch (t: Throwable) {
+                Log.w("KORNISH", "bundled copy unavailable: " + t.message)
+            }
+        }
+    }
+
+    private fun startLocalFallback() {
+        if (usingLocal) return
+        usingLocal = true
+        io.execute {
+            val ready = try {
+                if (!File(www, "index.html").isFile) extractBundled()
                 true
             } catch (t: Throwable) {
                 false
             }
-            if (!ok) {
-                main.post { finish() }
+            if (!ready) {
+                main.post { showError("مفيش نسخة محفوظة جوه التطبيق") }
                 return@execute
             }
             val srv = LocalServer(www)
             server = srv
             val port = try { srv.start() } catch (t: Throwable) { -1 }
             if (port <= 0) {
-                main.post { finish() }
+                main.post { showError("مش قادر أشغّل النسخة المحفوظة") }
                 return@execute
             }
             main.post {
-                Log.i("KORNISH", "loading http://127.0.0.1:$port/index.html")
+                Log.i("KORNISH", "falling back to bundled copy on port $port")
                 web.loadUrl("http://127.0.0.1:$port/index.html")
-                main.postDelayed({ scheduleUpdate() }, 6000)
             }
         }
     }
@@ -142,7 +165,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        if (System.currentTimeMillis() - lastCheck > 5 * 60 * 1000L) scheduleUpdate()
+        // live mode: the WebView itself reloads the newest build from the site
     }
 
     override fun onDestroy() {
