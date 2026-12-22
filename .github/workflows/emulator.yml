@@ -39,19 +39,19 @@ jobs:
             adb shell am start -n com.mohmed.kornish/.MainActivity
             sleep 50
             adb exec-out screencap -p > shot-1.png
-            adb shell input tap 635 493
+            adb shell input tap 1080 371
             sleep 8
             adb exec-out screencap -p > shot-2.png
-            adb shell input tap 1036 350
+            adb shell input tap 1035 355
             sleep 25
             adb exec-out screencap -p > shot-3.png
             sleep 15
             adb exec-out screencap -p > shot-4.png
-            adb shell input tap 640 360
+            adb shell input tap 1035 355
             sleep 12
             adb exec-out screencap -p > shot-5.png
             adb logcat -d > full-logcat.txt
-            grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -200 > logcat.txt || true
+            grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -400 > logcat.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
