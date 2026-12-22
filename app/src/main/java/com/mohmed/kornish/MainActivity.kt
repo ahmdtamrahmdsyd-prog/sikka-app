@@ -186,6 +186,7 @@ class MainActivity : Activity() {
         }
         val index = File(www, "index.html")
         if (!index.isFile) throw IOException("no index")
+        patchIndex(index)
         prefs.edit()
             .putInt("assets", ASSET_VERSION)
             .putString("indexHash", sha256(index.readBytes()))
@@ -245,6 +246,7 @@ class MainActivity : Activity() {
                     return
                 }
                 dest.writeBytes(bytes)
+                if (path == "index.html") patchIndex(dest)
             }
             if (tag != null) fresh.append(path).append('|').append(tag).append('\n')
         }
@@ -262,6 +264,25 @@ class MainActivity : Activity() {
         old.deleteRecursively()
         prefs.edit().putString("indexHash", hash).putString("etags", fresh.toString()).apply()
         main.post { web.reload() }
+    }
+
+    /**
+     * Old Android WebViews miss a few newer built-ins the game uses. The page is
+     * patched once, in place, so the polyfill also covers files pulled from the
+     * server later on.
+     */
+    private fun patchIndex(file: File) {
+        try {
+            val text = file.readText(Charsets.UTF_8)
+            if (text.contains(POLYFILL_MARK)) return
+            val head = text.indexOf("<head", ignoreCase = true)
+            val at = if (head >= 0) text.indexOf('>', head) + 1 else 0
+            val script = "<script>" + POLYFILL_JS + "</script>"
+            val patched = text.substring(0, at) + script + text.substring(at)
+            file.writeText(patched, Charsets.UTF_8)
+        } catch (t: Throwable) {
+            Log.w("KORNISH", "polyfill patch failed: " + t.message)
+        }
     }
 
     private fun parseRefs(index: ByteArray): List<String> {
@@ -356,7 +377,18 @@ class MainActivity : Activity() {
 
     companion object {
         const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
-        const val ASSET_VERSION = 4
+        const val ASSET_VERSION = 5
+        const val POLYFILL_MARK = "__KORNISH_POLYFILL__"
+        val POLYFILL_JS = "/*__KORNISH_POLYFILL__*/" + "(function(){function d(o,k,v){try{Object.defineProperty(o,k,{value:v,writable:true,configurable:true})}catch(e){o[k]=v}}" +
+            "if(!Array.prototype.at)d(Array.prototype,'at',function(n){n=Math.trunc(n)||0;if(n<0)n+=this.length;return(n<0||n>=this.length)?undefined:this[n]});" +
+            "if(!String.prototype.at)d(String.prototype,'at',function(n){n=Math.trunc(n)||0;if(n<0)n+=this.length;return(n<0||n>=this.length)?undefined:this[n]});" +
+            "if(!Object.hasOwn)d(Object,'hasOwn',function(o,k){return Object.prototype.hasOwnProperty.call(o,k)});" +
+            "if(!String.prototype.replaceAll)d(String.prototype,'replaceAll',function(a,b){return this.split(a).join(b)});" +
+            "if(!Array.prototype.findLast)d(Array.prototype,'findLast',function(f){for(var i=this.length-1;i>=0;i--){if(f(this[i],i,this))return this[i]}});" +
+            "if(!Array.prototype.findLastIndex)d(Array.prototype,'findLastIndex',function(f){for(var i=this.length-1;i>=0;i--){if(f(this[i],i,this))return i}return -1});" +
+            "if(!Object.fromEntries)d(Object,'fromEntries',function(e){var o={};for(var i=0;i<e.length;i++){o[e[i][0]]=e[i][1]}return o});" +
+            "if(!Promise.allSettled)d(Promise,'allSettled',function(ps){return Promise.all(ps.map(function(p){return Promise.resolve(p).then(function(v){return{status:'fulfilled',value:v}},function(e){return{status:'rejected',reason:e}})}))});" +
+            "if(typeof globalThis==='undefined'){try{window.globalThis=window}catch(e){}}})();"
         const val UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
     }
 }

@@ -33,17 +33,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb shell dumpsys webviewupdate | grep -E "Current WebView package" > webview-version.txt || true
-            adb shell wm size 1612x720
-            adb shell wm density 320
+            adb shell wm size 1280x720
+            adb shell wm density 240
             adb install -r app/build/outputs/apk/release/app-release.apk
             adb logcat -c
             adb shell am start -n com.mohmed.kornish/.MainActivity
             sleep 50
             adb exec-out screencap -p > shot-1.png
-            adb shell input tap 800 493
+            adb shell input tap 640 545
             sleep 8
             adb exec-out screencap -p > shot-2.png
-            adb shell input tap 1305 350
+            adb shell input tap 1040 350
             sleep 25
             adb exec-out screencap -p > shot-3.png
             sleep 15
