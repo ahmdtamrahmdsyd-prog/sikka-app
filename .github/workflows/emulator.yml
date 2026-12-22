@@ -50,6 +50,11 @@ jobs:
             adb shell input tap 1035 355
             sleep 12
             adb exec-out screencap -p > shot-5.png
+            adb shell am force-stop com.mohmed.kornish
+            sleep 3
+            adb shell am start -n com.mohmed.kornish/.MainActivity
+            sleep 45
+            adb exec-out screencap -p > shot-6-reopen.png
             adb logcat -d > full-logcat.txt
             grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -400 > logcat.txt || true
       - uses: actions/upload-artifact@v4
@@ -62,5 +67,6 @@ jobs:
             shot-3.png
             shot-4.png
             shot-5.png
+            shot-6-reopen.png
             webview-version.txt
             logcat.txt

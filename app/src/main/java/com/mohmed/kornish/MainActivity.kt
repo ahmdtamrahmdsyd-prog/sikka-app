@@ -15,6 +15,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -36,6 +38,7 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("kornish", Context.MODE_PRIVATE) }
     private var server: LocalServer? = null
+    private var errorView: TextView? = null
     @Volatile
     private var updating = false
     @Volatile
@@ -87,13 +90,26 @@ class MainActivity : Activity() {
 
             override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                 Log.e("KORNISH", "load error ${error?.errorCode} ${error?.description} for ${request?.url}")
+                if (request?.isForMainFrame == true) showError("${error?.errorCode} ${error?.description}")
             }
 
             override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                 Log.e("KORNISH", "http ${response?.statusCode} for ${request?.url}")
             }
         }
-        setContentView(web)
+        val root = FrameLayout(this)
+        root.addView(web, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        errorView = TextView(this).apply {
+            setBackgroundColor(Color.parseColor("#051c2a"))
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(48, 48, 48, 48)
+            visibility = View.GONE
+        }
+        root.addView(errorView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(root)
 
         io.execute {
             val ok = try {
@@ -141,6 +157,27 @@ class MainActivity : Activity() {
         updating = true
         io.execute {
             try { checkUpdates() } catch (t: Throwable) { } finally { updating = false }
+        }
+    }
+
+    private fun showError(detail: String) {
+        main.post {
+            errorView?.apply {
+                text = "التطبيق مش قادر يشغّل اللعبة\n\n" +
+                    "إصدار WebView: " + webViewVersionText() + "\n" +
+                    "التفاصيل: " + detail + "\n\n" +
+                    "حدّث «Android System WebView» من Google Play وجرّب تاني."
+                visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun webViewVersionText(): String {
+        return try {
+            val pkg = WebView.getCurrentWebViewPackage()
+            if (pkg == null) "غير معروف" else pkg.packageName + " " + pkg.versionName
+        } catch (t: Throwable) {
+            "غير معروف"
         }
     }
 
@@ -400,7 +437,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val REMOTE = "https://sikka-fakka.mido-tamer.workers.dev/"
-        const val ASSET_VERSION = 5
+        const val ASSET_VERSION = 6
         const val MIN_MODERN_WEBVIEW = 85
         const val POLYFILL_MARK = "__KORNISH_POLYFILL__"
         val POLYFILL_JS = "/*__KORNISH_POLYFILL__*/" + "(function(){function d(o,k,v){try{Object.defineProperty(o,k,{value:v,writable:true,configurable:true})}catch(e){o[k]=v}}" +
