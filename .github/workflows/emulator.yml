@@ -43,17 +43,22 @@ jobs:
             sleep 6
             adb exec-out screencap -p > shot-2-after-dialog.png
             adb shell input tap 990 365
-            sleep 45
-            adb exec-out screencap -p > shot-3-play.png
+            sleep 40
+            adb exec-out screencap -p > shot-3-story.png
+            adb shell input tap 640 106
+            sleep 50
+            adb exec-out screencap -p > shot-4-play.png
             sleep 20
-            adb exec-out screencap -p > shot-4-play2.png
+            adb exec-out screencap -p > shot-4b-play.png
             adb shell am force-stop com.mohmed.kornish
             sleep 3
             adb shell am start -n com.mohmed.kornish/.MainActivity
             sleep 50
             adb exec-out screencap -p > shot-5-reopen.png
             adb shell input tap 990 365
-            sleep 45
+            sleep 40
+            adb shell input tap 640 106
+            sleep 50
             adb exec-out screencap -p > shot-6-reopen-play.png
             adb logcat -d > full-logcat.txt
             grep -E "KORNISH|chromium|WebView" full-logcat.txt | tail -400 > logcat.txt || true
@@ -64,8 +69,9 @@ jobs:
           path: |
             shot-1-menu.png
             shot-2-after-dialog.png
-            shot-3-play.png
-            shot-4-play2.png
+            shot-3-story.png
+            shot-4-play.png
+            shot-4b-play.png
             shot-5-reopen.png
             shot-6-reopen-play.png
             webview-version.txt
