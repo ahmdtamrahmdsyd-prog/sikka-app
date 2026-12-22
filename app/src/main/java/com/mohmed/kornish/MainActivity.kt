@@ -186,10 +186,14 @@ class MainActivity : Activity() {
         }
         val index = File(www, "index.html")
         if (!index.isFile) throw IOException("no index")
+        // Hash the file as it came from the server, before the polyfill is added,
+        // otherwise the very first launch looks like a server update and replaces
+        // the bundled copy.
+        val serverHash = sha256(index.readBytes())
         patchIndex(index)
         prefs.edit()
             .putInt("assets", ASSET_VERSION)
-            .putString("indexHash", sha256(index.readBytes()))
+            .putString("indexHash", serverHash)
             .remove("etags")
             .apply()
     }
